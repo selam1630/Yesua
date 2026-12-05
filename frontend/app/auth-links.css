@@ -1,0 +1,1 @@
+.auth-links{display:flex;align-items:center;gap:8px}.auth-links .quiet-link{color:#4c4942}.auth-links .quiet-link:first-child{background:#28251f;color:#fff;border-color:#28251f}.auth-links .quiet-link:first-child:hover{background:#cf6747;border-color:#cf6747}@media(max-width:600px){.auth-links{gap:5px}.auth-links .quiet-link{font-size:9px;padding:8px 9px}}
