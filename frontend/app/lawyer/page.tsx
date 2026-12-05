@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import './lawyer.css';
 
-const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API = process.env.NEXT_PUBLIC_API_URL ?? (typeof window === 'undefined' ? 'http://localhost:4000' : window.location.origin);
 type Account = { pseudonym: string; isAdmin: boolean; isApprovedVolunteer: boolean; volunteerStatus: 'pending' | 'approved' | 'rejected' | null };
 type Request = { id: string; requestedAt: string; timezone: string; platform: string; contactInfo: string; status: 'pending' | 'confirmed' | 'declined' | 'cancelled'; createdAt: string; memberPseudonym: string; isVolunteerRequest: boolean };
 

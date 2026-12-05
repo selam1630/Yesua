@@ -667,7 +667,7 @@ async function start() {
   } catch (error) {
     console.error('Could not initialize authentication table:', error.code || error.name || 'unknown error');
   }
-  app.listen(port, () => console.log(`HERVOICE API listening on ${port}`));
+  app.listen(port, '0.0.0.0', () => console.log(`HERVOICE API listening on ${port}`));
 }
 
 start();

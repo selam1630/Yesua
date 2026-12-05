@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import './report-violence.css';
 
-const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API = process.env.NEXT_PUBLIC_API_URL ?? (typeof window === 'undefined' ? 'http://localhost:4000' : window.location.origin);
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 3 * 1024 * 1024;
 type Report = { id: string; status: string; createdAt: string; reviewNote: string | null; publishedPostId: string | null; evidenceCount: number };

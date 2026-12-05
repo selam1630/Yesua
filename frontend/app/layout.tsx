@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import './styles.css';
 import './landing-polish.css';
 import './product-design-system.css';
+import './palette-dashboard.css';
+import './dashboard-reference-layout.css';
 import './auth-links.css';
 import './auth/auth.css';
 import './dashboard/dashboard.css';
