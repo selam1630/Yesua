@@ -42,20 +42,34 @@ The API is at http://localhost:4000 and AI service at http://localhost:8000. The
 - `GET /api/legal-help/consultations` — view requests as the member or assigned volunteer
 - `GET /api/admin/volunteer-applications` — admin-only pending applications
 - `PATCH /api/admin/volunteer-applications/:applicationId` — approve or reject a volunteer
+- `GET /api/admin/community-reports` — admin-only pending reports about published stories and comments
+- `PATCH /api/admin/community-reports/:reportId` — dismiss a report or hide the reported content
+- `POST /api/community/reports` — submit a report as a signed-in community member
+- `POST /api/violence-reports` — create a private violence report
+- `POST /api/violence-reports/:reportId/evidence` — upload one private PDF or image file
+- `GET /api/violence-reports` — view your submission statuses and administrator notes
+- `POST /api/violence-reports/:reportId/follow-up` — respond to a request for more information
+- `GET /api/admin/violence-reports` — admin-only private submissions and evidence metadata
+- `GET /api/admin/violence-reports/:reportId/evidence/:evidenceId` — admin-only evidence download
+- `PATCH /api/admin/violence-reports/:reportId` — request information, reject, close privately, or publish a consented summary
 
 Community posts are stored in Neon and published immediately to signed-in community members. The schema is in `backend/src/db/schema.sql`.
 
 Authentication stores a normalized email and bcrypt password hash in Neon. The session is a one-hour, HTTP-only, same-site cookie. Email sign-in is not anonymous; users should only register with an address they are comfortable storing. Password reset and email verification are not implemented.
 
-To set up the first administrator, create the admin account, then look up its UUID in Neon with `SELECT id FROM users WHERE email = lower('your-admin-email');`. Put that UUID in `ADMIN_USER_IDS` in `backend/.env` and restart the backend. Multiple administrator UUIDs can be comma-separated. Do not use an unverified email allowlist for admin access.
+To set up an administrator, set the account UUID in `ADMIN_USER_IDS` in `backend/.env`, or set a specifically controlled account email in `ADMIN_EMAILS`; restart the backend after changing either value. Multiple comma-separated values are supported. Admin status is granted only to credentials explicitly listed in backend configuration.
 
 Consultation requests contain a proposed time, time zone, chosen platform (phone, WhatsApp, or video call), and contact detail. The member must consent to share the contact detail with the selected volunteer. Requests stay pending until the volunteer confirms or declines; HERVOICE does not host calls or chats. Only the member and selected volunteer can read the request contact detail.
+
+The dedicated lawyer workspace is available at `/lawyer`. Applicants can submit credentials and see when their application is pending. Once approved, they can view incoming meeting proposals and confirm or decline them. Existing applicants and approved volunteers are redirected there after sign-in.
 
 ## Safety and privacy scope
 
 - Use pseudonyms; do not ask for legal names, locations, or incident details in demo flows.
 - Legal help requests are referrals for a human volunteer, not AI consultations.
 - Volunteer profiles remain private until an administrator approves them. Admins must independently verify professional credentials before approval.
+- The `/admin` workspace is separate from the member dashboard and only contains volunteer application review and community report review. A report is a signal for human assessment; it does not establish that content is harmful or accurate.
+- The `/report-violence` flow stores private reports and attachments for administrator review. Evidence is not published. Publishing creates a separate summary and requires explicit submitter consent. This hackathon prototype must use synthetic files and information only; do not submit real survivor evidence.
 - Consultation scheduling is a request workflow; it does not guarantee a slot or provide an in-app call/chat service.
 - The classifier is best-effort and not a risk assessment or diagnosis.
 - Comment labels are local keyword-based topic suggestions (emotional, legal, health, safety, community, or resource support); they are not advice or moderation decisions.

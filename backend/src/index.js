@@ -13,6 +13,7 @@ const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 const jwtSecret = process.env.AUTH_JWT_SECRET;
 const tokenCookie = 'hervoice_session';
 const adminUserIds = new Set((process.env.ADMIN_USER_IDS || '').split(',').map((id) => id.trim()).filter(Boolean));
+const adminEmails = new Set((process.env.ADMIN_EMAILS || '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean));
 const allowedOrigins = new Set((process.env.FRONTEND_ORIGIN || 'http://localhost:3000')
   .split(',')
   .map((origin) => origin.trim())
@@ -37,7 +38,7 @@ const cookieOptions = {
 };
 
 function issueSession(res, user) {
-  const token = jwt.sign({ pseudonym: user.pseudonym }, jwtSecret, {
+  const token = jwt.sign({ pseudonym: user.pseudonym, isAdmin: isAdmin(user) }, jwtSecret, {
     subject: user.id,
     issuer: 'hervoice-api',
     audience: 'hervoice-web',
@@ -60,13 +61,17 @@ function readSession(req) {
 function requireAuth(req, res, next) {
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Please sign in to continue.' });
-  req.user = { id: session.sub, pseudonym: session.pseudonym };
+  req.user = { id: session.sub, pseudonym: session.pseudonym, isAdmin: session.isAdmin === true };
   next();
 }
 
 function requireAdmin(req, res, next) {
-  if (!req.user || !adminUserIds.has(req.user.id)) return res.status(403).json({ error: 'Administrator access required.' });
+  if (!req.user?.isAdmin) return res.status(403).json({ error: 'Administrator access required.' });
   next();
+}
+
+function isAdmin(user) {
+  return adminUserIds.has(user.id) || (typeof user.email === 'string' && adminEmails.has(user.email.toLowerCase()));
 }
 
 app.get('/health', async (_req, res) => {
@@ -93,8 +98,9 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       'INSERT INTO users (email, password_hash, pseudonym) VALUES ($1, $2, $3) RETURNING id, pseudonym',
       [email, passwordHash, pseudonym],
     );
-    issueSession(res, result.rows[0]);
-    return res.status(201).json({ user: result.rows[0] });
+    const newUser = { ...result.rows[0], email };
+    issueSession(res, newUser);
+    return res.status(201).json({ user: { ...result.rows[0], isAdmin: isAdmin(newUser) } });
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'An account with that email already exists.' });
     console.error('Registration failed:', error.code || error.name);
@@ -111,8 +117,10 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     const result = await pool.query('SELECT id, email, password_hash, pseudonym FROM users WHERE email = $1', [email]);
     const user = result.rows[0];
     if (!user || !(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ error: 'Email or password is incorrect.' });
+    const volunteerResult = await pool.query('SELECT status FROM volunteer_profiles WHERE user_id = $1', [user.id]);
+    const volunteerStatus = volunteerResult.rows[0]?.status || null;
     issueSession(res, user);
-    return res.json({ user: { id: user.id, pseudonym: user.pseudonym } });
+    return res.json({ user: { id: user.id, pseudonym: user.pseudonym, isAdmin: isAdmin(user), volunteerStatus } });
   } catch (error) {
     console.error('Login failed:', error.code || error.name);
     return res.status(503).json({ error: 'Sign-in is temporarily unavailable.' });
@@ -123,13 +131,158 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
   try {
     const result = await pool.query("SELECT status FROM volunteer_profiles WHERE user_id = $1", [req.user.id]);
     const volunteerStatus = result.rows[0]?.status || null;
-    res.json({ user: { ...req.user, isAdmin: adminUserIds.has(req.user.id), isApprovedVolunteer: volunteerStatus === 'approved', volunteerStatus } });
+    res.json({ user: { id: req.user.id, pseudonym: req.user.pseudonym, isAdmin: req.user.isAdmin, isApprovedVolunteer: volunteerStatus === 'approved', volunteerStatus } });
   } catch (error) {
     console.error('Account details failed:', error.code || error.name || 'unknown error');
     res.status(503).json({ error: 'Account details are temporarily unavailable.' });
   }
 });
 app.post('/api/auth/logout', (_req, res) => res.clearCookie(tokenCookie, { ...cookieOptions, maxAge: undefined }).json({ status: 'signed-out' }));
+
+const evidenceUpload = express.raw({ type: 'application/octet-stream', limit: '3mb' });
+const maxEvidenceFiles = 5;
+const allowedEvidenceTypes = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+
+function isAllowedEvidence(buffer, mimeType) {
+  if (!Buffer.isBuffer(buffer) || !allowedEvidenceTypes.has(mimeType)) return false;
+  if (mimeType === 'application/pdf') return buffer.subarray(0, 5).toString() === '%PDF-';
+  if (mimeType === 'image/jpeg') return buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (mimeType === 'image/png') return buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  return mimeType === 'image/webp' && buffer.length > 12 && buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP';
+}
+
+app.post('/api/violence-reports', requireAuth, async (req, res) => {
+  const narrative = typeof req.body?.narrative === 'string' ? req.body.narrative.trim() : '';
+  const publicationConsent = req.body?.publicationConsent === true;
+  if (narrative.length < 20 || narrative.length > 5000) return res.status(400).json({ error: 'Please provide between 20 and 5000 characters of information.' });
+  try {
+    const result = await pool.query(
+      "INSERT INTO violence_reports (reporter_user_id, narrative, publication_consent) VALUES ($1, $2, $3) RETURNING id, status, created_at AS \"createdAt\"",
+      [req.user.id, narrative, publicationConsent],
+    );
+    res.status(201).json({ report: result.rows[0], message: 'Your report was sent privately to the HERVOICE administrators.' });
+  } catch (error) {
+    console.error('Violence report submission failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Could not submit the report.' });
+  }
+});
+
+app.get('/api/violence-reports', requireAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, r.status, r.created_at AS \"createdAt\", r.review_note AS \"reviewNote\", r.published_post_id AS \"publishedPostId\",
+              (SELECT count(*) FROM violence_report_evidence e WHERE e.report_id = r.id)::int AS \"evidenceCount\"
+       FROM violence_reports r WHERE r.reporter_user_id = $1 ORDER BY r.created_at DESC LIMIT 50`,
+      [req.user.id],
+    );
+    res.json({ reports: result.rows });
+  } catch (error) {
+    console.error('Violence report status lookup failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Could not load your report statuses.' });
+  }
+});
+
+app.post('/api/violence-reports/:reportId/evidence', requireAuth, evidenceUpload, async (req, res) => {
+  const file = req.body;
+  const mimeType = typeof req.headers['x-evidence-type'] === 'string' ? req.headers['x-evidence-type'].toLowerCase() : '';
+  let fileName = typeof req.headers['x-evidence-name'] === 'string' ? req.headers['x-evidence-name'] : 'evidence';
+  try { fileName = decodeURIComponent(fileName); } catch { return res.status(400).json({ error: 'Invalid file name.' }); }
+  fileName = fileName.replace(/[\\/\x00-\x1f\x7f]/g, '_').slice(0, 120) || 'evidence';
+  if (!isAllowedEvidence(file, mimeType)) return res.status(400).json({ error: 'Use a PDF, JPEG, PNG, or WebP evidence file (up to 3 MB each).' });
+  try {
+    const report = await pool.query("SELECT id FROM violence_reports WHERE id = $1 AND reporter_user_id = $2 AND status = 'pending'", [req.params.reportId, req.user.id]);
+    if (!report.rowCount) return res.status(404).json({ error: 'Open report not found.' });
+    const count = await pool.query('SELECT count(*)::int AS count FROM violence_report_evidence WHERE report_id = $1', [req.params.reportId]);
+    if (count.rows[0].count >= maxEvidenceFiles) return res.status(400).json({ error: `A report can include up to ${maxEvidenceFiles} files.` });
+    const result = await pool.query(
+      'INSERT INTO violence_report_evidence (report_id, file_name, mime_type, file_data) VALUES ($1, $2, $3, $4) RETURNING id, file_name AS \"fileName\", mime_type AS \"mimeType\", octet_length(file_data)::int AS \"sizeBytes\"',
+      [req.params.reportId, fileName, mimeType, file],
+    );
+    res.status(201).json({ evidence: result.rows[0] });
+  } catch (error) {
+    console.error('Evidence upload failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Could not store the evidence file.' });
+  }
+});
+
+app.post('/api/violence-reports/:reportId/follow-up', requireAuth, async (req, res) => {
+  const followUp = typeof req.body?.narrative === 'string' ? req.body.narrative.trim() : '';
+  if (followUp.length < 10 || followUp.length > 3000) return res.status(400).json({ error: 'Please provide between 10 and 3000 characters.' });
+  try {
+    const result = await pool.query(
+      "UPDATE violence_reports SET narrative = left(narrative || E'\\n\\nAdditional information from reporter:\\n' || $1, 8000), status = 'pending', review_note = NULL, reviewed_at = NULL, reviewed_by = NULL WHERE id = $2 AND reporter_user_id = $3 AND status = 'needs_info' RETURNING id, status",
+      [followUp, req.params.reportId, req.user.id],
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Report awaiting more information not found.' });
+    res.json({ report: result.rows[0], message: 'Additional information sent for private review.' });
+  } catch (error) {
+    console.error('Report follow-up failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Could not submit additional information.' });
+  }
+});
+
+app.get('/api/admin/violence-reports', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, r.narrative, r.publication_consent AS \"publicationConsent\", r.status, r.created_at AS \"createdAt\",
+              reporter.pseudonym AS \"reporterPseudonym\",
+              COALESCE((SELECT json_agg(json_build_object('id', e.id, 'fileName', e.file_name, 'mimeType', e.mime_type, 'sizeBytes', octet_length(e.file_data)) ORDER BY e.created_at)
+                        FROM violence_report_evidence e WHERE e.report_id = r.id), '[]'::json) AS evidence
+       FROM violence_reports r JOIN users reporter ON reporter.id = r.reporter_user_id
+       WHERE r.status IN ('pending', 'needs_info') ORDER BY r.created_at ASC LIMIT 100`,
+    );
+    res.json({ reports: result.rows });
+  } catch (error) {
+    console.error('Admin violence report list failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Violence reports are unavailable.' });
+  }
+});
+
+app.get('/api/admin/violence-reports/:reportId/evidence/:evidenceId', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT e.file_name AS \"fileName\", e.mime_type AS \"mimeType\", e.file_data AS \"fileData\" FROM violence_report_evidence e WHERE e.id = $1 AND e.report_id = $2',
+      [req.params.evidenceId, req.params.reportId],
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Evidence file not found.' });
+    const file = result.rows[0];
+    res.set({ 'Content-Type': file.mimeType, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox' });
+    res.send(file.fileData);
+  } catch (error) {
+    console.error('Admin evidence retrieval failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Could not retrieve evidence.' });
+  }
+});
+
+app.patch('/api/admin/violence-reports/:reportId', requireAuth, requireAdmin, async (req, res) => {
+  const decision = req.body?.decision;
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 1000) : '';
+  const summary = typeof req.body?.publishedSummary === 'string' ? req.body.publishedSummary.trim() : '';
+  if (!['request_info', 'reject', 'close_private', 'publish'].includes(decision)) return res.status(400).json({ error: 'Choose a valid review decision.' });
+  if (decision === 'request_info' && note.length < 5) return res.status(400).json({ error: 'Explain what additional information is needed.' });
+  if (decision === 'publish' && (summary.length < 20 || summary.length > 2000)) return res.status(400).json({ error: 'The public summary must be between 20 and 2000 characters.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query("SELECT id, reporter_user_id, publication_consent FROM violence_reports WHERE id = $1 AND status IN ('pending', 'needs_info') FOR UPDATE", [req.params.reportId]);
+    const report = found.rows[0];
+    if (!report) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Open report not found.' }); }
+    if (decision === 'publish' && !report.publication_consent) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'The reporter did not consent to publishing a summary.' }); }
+    let publishedPostId = null;
+    if (decision === 'publish') {
+      const post = await client.query("INSERT INTO community_posts (pseudonym, body, topics, moderation_status) VALUES ('HERVOICE · Community', $1, ARRAY['community_report'], 'published') RETURNING id", [summary]);
+      publishedPostId = post.rows[0].id;
+    }
+    const status = decision === 'request_info' ? 'needs_info' : decision === 'reject' ? 'rejected' : decision === 'publish' ? 'published' : 'closed_private';
+    await client.query('UPDATE violence_reports SET status = $1, review_note = $2, reviewed_by = $3, reviewed_at = now(), published_post_id = $4 WHERE id = $5', [status, note || null, req.user.id, publishedPostId, report.id]);
+    await client.query('COMMIT');
+    res.json({ report: { id: report.id, status, publishedPostId } });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Admin violence report review failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Could not save the review decision.' });
+  } finally { client.release(); }
+});
 
 app.get('/api/private/profile', requireAuth, (req, res) => res.json({ user: req.user }));
 
@@ -178,6 +331,73 @@ app.post('/api/posts/:postId/comments', requireAuth, async (req, res) => {
     console.error('Comment submission failed:', error.code || error.name || 'unknown error');
     res.status(503).json({ error: 'Could not submit your comment. Please try again later.' });
   }
+});
+
+app.post('/api/community/reports', requireAuth, async (req, res) => {
+  const targetType = req.body?.targetType;
+  const targetId = typeof req.body?.targetId === 'string' ? req.body.targetId : '';
+  const reason = req.body?.reason;
+  const details = typeof req.body?.details === 'string' ? req.body.details.trim().slice(0, 300) : '';
+  if (!['post', 'comment'].includes(targetType) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId)) return res.status(400).json({ error: 'Choose a valid story or comment to report.' });
+  if (!['personal_information', 'harassment', 'unsafe_content', 'other'].includes(reason)) return res.status(400).json({ error: 'Choose a report reason.' });
+  const table = targetType === 'post' ? 'community_posts' : 'community_comments';
+  try {
+    const content = await pool.query(`SELECT id FROM ${table} WHERE id = $1 AND moderation_status = 'published'`, [targetId]);
+    if (!content.rowCount) return res.status(404).json({ error: 'That content is not available to report.' });
+    const result = await pool.query(
+      "INSERT INTO community_reports (reporter_user_id, target_type, target_id, reason, details) VALUES ($1, $2, $3, $4, $5) RETURNING id, status",
+      [req.user.id, targetType, targetId, reason, details],
+    );
+    res.status(201).json({ report: result.rows[0], message: 'Report sent to administrators for review.' });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'You have already reported this content.' });
+    console.error('Community report failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Could not submit your report.' });
+  }
+});
+
+app.get('/api/admin/community-reports', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, r.target_type AS \"targetType\", r.target_id AS \"targetId\", r.reason, r.details, r.created_at AS \"createdAt\",
+              COALESCE(p.pseudonym, c.pseudonym) AS \"authorPseudonym\", COALESCE(p.body, c.body) AS content,
+              parent.body AS \"parentStory\", reporter.pseudonym AS \"reporterPseudonym\"
+       FROM community_reports r
+       LEFT JOIN community_posts p ON r.target_type = 'post' AND p.id = r.target_id
+       LEFT JOIN community_comments c ON r.target_type = 'comment' AND c.id = r.target_id
+       LEFT JOIN community_posts parent ON r.target_type = 'comment' AND parent.id = c.post_id
+       JOIN users reporter ON reporter.id = r.reporter_user_id
+       WHERE r.status = 'pending' ORDER BY r.created_at ASC LIMIT 100`,
+    );
+    res.json({ reports: result.rows });
+  } catch (error) {
+    console.error('Admin reports list failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Community reports are unavailable.' });
+  }
+});
+
+app.patch('/api/admin/community-reports/:reportId', requireAuth, requireAdmin, async (req, res) => {
+  const decision = req.body?.decision;
+  if (!['dismiss', 'hide_content'].includes(decision)) return res.status(400).json({ error: 'Choose dismiss or hide content.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const reportResult = await client.query('SELECT id, target_type, target_id FROM community_reports WHERE id = $1 AND status = $2 FOR UPDATE', [req.params.reportId, 'pending']);
+    const report = reportResult.rows[0];
+    if (!report) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Pending report not found.' }); }
+    if (decision === 'hide_content') {
+      const table = report.target_type === 'post' ? 'community_posts' : 'community_comments';
+      await client.query(`UPDATE ${table} SET moderation_status = 'hidden' WHERE id = $1`, [report.target_id]);
+    }
+    const status = decision === 'hide_content' ? 'resolved' : 'dismissed';
+    await client.query('UPDATE community_reports SET status = $1, reviewed_by = $2, reviewed_at = now() WHERE id = $3', [status, req.user.id, report.id]);
+    await client.query('COMMIT');
+    res.json({ report: { id: report.id, status } });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Admin report review failed:', error.code || error.name || 'unknown error');
+    res.status(503).json({ error: 'Could not resolve the report.' });
+  } finally { client.release(); }
 });
 
 app.post('/api/posts', requireAuth, async (req, res) => {
@@ -361,6 +581,30 @@ async function start() {
       )
     `);
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS violence_reports (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        reporter_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        narrative TEXT NOT NULL CHECK (char_length(narrative) BETWEEN 20 AND 8000),
+        publication_consent BOOLEAN NOT NULL DEFAULT false,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'needs_info', 'rejected', 'closed_private', 'published')),
+        review_note TEXT,
+        reviewed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at TIMESTAMPTZ,
+        published_post_id UUID REFERENCES community_posts(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS violence_report_evidence (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        report_id UUID NOT NULL REFERENCES violence_reports(id) ON DELETE CASCADE,
+        file_name TEXT NOT NULL CHECK (char_length(file_name) BETWEEN 1 AND 120),
+        mime_type TEXT NOT NULL CHECK (mime_type IN ('application/pdf', 'image/jpeg', 'image/png', 'image/webp')),
+        file_data BYTEA NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS volunteer_profiles (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -389,6 +633,21 @@ async function start() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )
     `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS community_reports (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        reporter_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        target_type TEXT NOT NULL CHECK (target_type IN ('post', 'comment')),
+        target_id UUID NOT NULL,
+        reason TEXT NOT NULL CHECK (reason IN ('personal_information', 'harassment', 'unsafe_content', 'other')),
+        details TEXT NOT NULL DEFAULT '' CHECK (char_length(details) <= 300),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'resolved', 'dismissed')),
+        reviewed_by UUID REFERENCES users(id),
+        reviewed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS community_reports_open_unique ON community_reports (reporter_user_id, target_type, target_id) WHERE status = 'pending'");
     const demoPosts = [
       ['10000000-0000-4000-8000-000000000001', 'Demo · Sunrise', 'Sample story: I was unsure where to look for support. Reading about trusted organizations helped me understand a few options.', ['resources', 'community']],
       ['10000000-0000-4000-8000-000000000002', 'Demo · BlueSky', 'Sample story: It helped to learn that I can choose when and how much I share with someone I trust.', ['emotional_support', 'community']],

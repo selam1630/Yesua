@@ -33,7 +33,7 @@ export default function AuthPage() {
       } else if (!response.ok) {
         setNotice({ kind: 'error', text: result.error || 'We couldn’t complete that request. Please try again.' });
       } else {
-        router.push('/dashboard');
+        router.push(result.user?.isAdmin ? '/admin' : result.user?.volunteerStatus ? '/lawyer' : '/dashboard');
       }
     } catch (error) {
       setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Could not connect to HERVOICE. Check your connection and try again.' });

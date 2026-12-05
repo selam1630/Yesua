@@ -9,7 +9,7 @@ const REVIEWED_ON = '5 December 2026';
 type User = { id: string; pseudonym: string; isAdmin: boolean; isApprovedVolunteer: boolean; volunteerStatus: string | null };
 type Post = { id: string; alias: string; body: string; topics: string[]; createdAt: string; commentCount?: number };
 type Comment = { id: string; alias: string; body: string; topics: string[]; createdAt: string };
-type Section = 'overview' | 'community' | 'resources' | 'legal' | 'campaigns' | 'safety' | 'admin';
+type Section = 'overview' | 'community' | 'resources' | 'legal' | 'campaigns' | 'safety';
 
 const navigation: { id: Section; label: string; icon: string }[] = [
   { id: 'overview', label: 'Overview', icon: '⌂' },
@@ -44,7 +44,12 @@ export default function DashboardPage() {
         if (!response.ok) throw new Error(result.error || 'Could not load your account.');
         return result.user as User;
       })
-      .then((account) => { if (activeRequest && account) setUser(account); })
+      .then((account) => {
+        if (!activeRequest || !account) return;
+        if (account.isAdmin) { router.replace('/admin'); return; }
+        if (account.volunteerStatus) { router.replace('/lawyer'); return; }
+        setUser(account);
+      })
       .catch((reason) => { if (activeRequest) setError(reason instanceof Error ? reason.message : 'Could not connect to HERVOICE.'); })
       .finally(() => { if (activeRequest) setLoading(false); });
     return () => { activeRequest = false; };
@@ -99,7 +104,7 @@ export default function DashboardPage() {
   if (loading) return <main className="dashboard-state"><p>Opening your space…</p></main>;
   if (error) return <main className="dashboard-state"><section><h1>We couldn’t load your dashboard.</h1><p>{error}</p><button className="dashboard-primary" onClick={() => router.refresh()}>Try again</button></section></main>;
   if (!user) return <main className="dashboard-state"><p>Taking you to sign in…</p></main>;
-  const availableNavigation = user.isAdmin ? [...navigation, { id: 'admin' as Section, label: 'Volunteer approvals', icon: '✓' }] : navigation;
+  const availableNavigation = navigation;
 
   return <div className="dashboard-app">
     <aside className="dashboard-sidebar">
@@ -107,12 +112,13 @@ export default function DashboardPage() {
       <div className="sidebar-caption">YOUR SPACE</div>
       <nav className="dashboard-nav" aria-label="Dashboard sections">
         {availableNavigation.map((item) => <button key={item.id} className={active === item.id ? 'active' : ''} aria-current={active === item.id ? 'page' : undefined} onClick={() => setActive(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span>{item.id === 'campaigns' && <span className="nav-new">NEW</span>}</button>)}
+        <a className="dashboard-nav-link" href="/report-violence"><span className="nav-icon">⚑</span><span>Report violence</span></a>
       </nav>
       <div className="sidebar-help"><span className="sidebar-help-icon">✳</span><strong>Need a person?</strong><p>Legal consultations are handled by human volunteers.</p><button onClick={() => setActive('legal')}>See legal support <span>→</span></button></div>
       <div className="sidebar-profile"><span className="profile-avatar">{user.pseudonym.slice(0, 1).toUpperCase()}</span><span className="profile-name">{user.pseudonym}<small>Community member</small></span><button aria-label="Sign out" title="Sign out" onClick={signOut}>↗</button></div>
     </aside>
     <main className="dashboard-main">
-      <header className="dashboard-header"><div className="dashboard-breadcrumb">HERVOICE <span>/</span> {availableNavigation.find((item) => item.id === active)?.label || 'Volunteer approvals'}</div><div className="header-actions"><span className="header-privacy"><i /> Private space</span><a href="/#safety">Safety &amp; privacy</a></div></header>
+      <header className="dashboard-header"><div className="dashboard-breadcrumb">HERVOICE <span>/</span> {availableNavigation.find((item) => item.id === active)?.label || 'Volunteer approvals'}</div><div className="header-actions"><span className="header-privacy"><i /> Private space</span><a href="/#safety">Safety &amp; privacy</a><button className="dashboard-logout" onClick={signOut}><span aria-hidden="true">↗</span> Log out</button></div></header>
       <div className="dashboard-content">
         {active === 'overview' && <Overview user={user} setActive={setActive} />}
         {active === 'community' && <Community posts={posts} loading={postsLoading} error={postError} message={postMessage} posting={posting} onSubmit={submitPost} />}
@@ -120,7 +126,6 @@ export default function DashboardPage() {
         {active === 'legal' && <LegalHelp user={user} />}
         {active === 'campaigns' && <Campaigns />}
         {active === 'safety' && <Safety />}
-        {active === 'admin' && user.isAdmin && <VolunteerAdmin />}
       </div>
     </main>
   </div>;
@@ -200,7 +205,41 @@ function DiscussionThread({ post }: { post: Post }) {
     finally { setSending(false); }
   }
 
-  return <div className="discussion"><button className="discussion-toggle" onClick={toggleDiscussion} aria-expanded={open}><span>♡</span> {open ? 'Hide discussion' : `View discussion (${post.commentCount ?? 0})`} <b>{open ? '−' : '+'}</b></button>{open && <div className="discussion-panel">{loading && <p className="feed-state">Loading replies…</p>}{error && <p className="inline-error" role="alert">{error}</p>}{!loading && !error && comments.length === 0 && <p className="discussion-empty">No approved replies yet. You can leave a kind, supportive comment.</p>}{comments.map((comment) => <article className="discussion-comment" key={comment.id}><div className="comment-byline"><strong>{comment.alias}</strong><small>{comment.alias.startsWith('Demo ·') ? 'Synthetic example' : 'Community member'}</small></div><p>{comment.body}</p><div className="feed-tags">{(comment.topics || []).map((topic) => <span key={topic}>{topic.replaceAll('_', ' ')}</span>)}</div></article>)}<form className="comment-form" onSubmit={submitComment}><label htmlFor={`comment-${post.id}`}>Leave a supportive reply</label><textarea id={`comment-${post.id}`} name="body" required minLength={2} maxLength={1200} placeholder="Respond with care. Avoid sharing anyone’s identifying details." /><div className="form-under"><span>AI labels are approximate topic suggestions only.</span><button className="dashboard-primary" disabled={sending}>{sending ? 'Sending…' : 'Comment'} <span>→</span></button></div></form>{notice && <p className="inline-success" role="status">{notice}{classifiedTopics.length > 0 && <> Topic labels: <strong>{classifiedTopics.map((topic) => topic.replaceAll('_', ' ')).join(', ')}</strong>.</>}</p>}</div>}</div>;
+  return <div className="discussion"><button className="discussion-toggle" onClick={toggleDiscussion} aria-expanded={open}><span>♡</span> {open ? 'Hide discussion' : `View discussion (${post.commentCount ?? 0})`} <b>{open ? '−' : '+'}</b></button><ReportAction targetType="post" targetId={post.id} />{open && <div className="discussion-panel">{loading && <p className="feed-state">Loading replies…</p>}{error && <p className="inline-error" role="alert">{error}</p>}{!loading && !error && comments.length === 0 && <p className="discussion-empty">No approved replies yet. You can leave a kind, supportive comment.</p>}{comments.map((comment) => <article className="discussion-comment" key={comment.id}><div className="comment-byline"><strong>{comment.alias}</strong><small>{comment.alias.startsWith('Demo ·') ? 'Synthetic example' : 'Community member'}</small></div><p>{comment.body}</p><div className="feed-tags">{(comment.topics || []).map((topic) => <span key={topic}>{topic.replaceAll('_', ' ')}</span>)}</div><ReportAction targetType="comment" targetId={comment.id} /></article>)}<form className="comment-form" onSubmit={submitComment}><label htmlFor={`comment-${post.id}`}>Leave a supportive reply</label><textarea id={`comment-${post.id}`} name="body" required minLength={2} maxLength={1200} placeholder="Respond with care. Avoid sharing anyone’s identifying details." /><div className="form-under"><span>AI labels are approximate topic suggestions only.</span><button className="dashboard-primary" disabled={sending}>{sending ? 'Sending…' : 'Comment'} <span>→</span></button></div></form>{notice && <p className="inline-success" role="status">{notice}{classifiedTopics.length > 0 && <> Topic labels: <strong>{classifiedTopics.map((topic) => topic.replaceAll('_', ' ')).join(', ')}</strong>.</>}</p>}</div>}</div>;
+}
+
+function ReportAction({ targetType, targetId }: { targetType: 'post' | 'comment'; targetId: string }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const response = await fetch(`${API}/api/community/reports`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include',
+        body: JSON.stringify({ targetType, targetId, reason: form.get('reason'), details: form.get('details') }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not send the report.');
+      setMessage('Report sent for administrator review.'); setOpen(false);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not send the report.'); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="community-report-action">
+    {!message && <button type="button" className="report-trigger" onClick={() => { setOpen((value) => !value); setError(''); }}>{open ? 'Cancel report' : 'Report'}</button>}
+    {message && <span className="report-sent" role="status">{message}</span>}
+    {open && <form className="report-form" onSubmit={submit}>
+      <label>Reason<select name="reason" required defaultValue=""><option value="" disabled>Select a reason</option><option value="personal_information">Personal information</option><option value="harassment">Harassment</option><option value="unsafe_content">Unsafe content</option><option value="other">Other concern</option></select></label>
+      <label>Optional details<textarea name="details" maxLength={300} placeholder="Share a brief reason for the report." /></label>
+      {error && <p className="inline-error" role="alert">{error}</p>}
+      <button type="submit" className="report-submit" disabled={busy}>{busy ? 'Sending…' : 'Send report'}</button>
+    </form>}
+  </div>;
 }
 
 function Resources() {
@@ -210,7 +249,7 @@ function Resources() {
       <ResourceCard category="SHELTER & MULTI-SERVICE SUPPORT" title="Ethiopia Network of Women Shelters" body="ENWS describes a network offering shelter, healthcare, counselling, legal aid, and economic empowerment support through member organizations." href="https://enwsethiopia.org/" source="ENWS official website" />
       <ResourceCard category="LEGAL AID & WOMEN’S RIGHTS" title="Ethiopian Women Lawyers’ Association" body="EWLA reports free legal aid and advocacy work for women and girls. Contact EWLA directly to ask about current eligibility and availability." href="https://ewla-et.org/" source="EWLA official website" />
       <ResourceCard category="REFUGEE & ASYLUM SEEKER SUPPORT" title="UNHCR Ethiopia: violence support" body="UNHCR Ethiopia describes referral pathways for health, psychosocial, legal, and safe-space support for refugees and asylum seekers affected by violence." href="https://help.unhcr.org/ethiopia/services/violence/" source="UNHCR Ethiopia" />
-    </div>
+      </div>
     <p className="directory-footnote">Last reviewed: {REVIEWED_ON}. If you are in immediate danger, contact a trusted person or local emergency service directly.</p>
   </>;
 }
@@ -309,9 +348,9 @@ function LegalHelp({ user }: { user: User }) {
     {volunteers.length > 0 && <div className="legal-booking-layout"><section className="approved-volunteers"><div className="section-title-row"><div><span className="dashboard-eyebrow">APPROVED BY HERVOICE ADMIN</span><h2>Choose a volunteer</h2></div></div>{volunteers.map((volunteer) => <button key={volunteer.id} className={`volunteer-card ${selectedVolunteerId === volunteer.id ? 'selected' : ''}`} onClick={() => setSelectedVolunteerId(volunteer.id)}><span className="volunteer-avatar">{volunteer.displayName.slice(0, 1).toUpperCase()}</span><span className="volunteer-detail"><strong>{volunteer.displayName}</strong><small>{volunteer.credentialsSummary}</small><span className="volunteer-tags">{volunteer.focusAreas.map((area) => <i key={area}>{area}</i>)}</span><span className="volunteer-languages">Languages: {volunteer.languages.join(', ')}</span></span><span className="verified-mark" title="Approved by HERVOICE admin">✓</span></button>)}</section>
       <section className="booking-panel"><span className="panel-kicker">REQUEST A CONSULTATION</span><h2>{selectedVolunteer ? `Meet with ${selectedVolunteer.displayName}` : 'Choose a volunteer'}</h2><p>Your proposed time is not confirmed until the volunteer accepts. Do not include details about your case in this request.</p><form onSubmit={requestConsultation}><label>Date and time<input name="requestedAt" type="datetime-local" required min={getMinimumAppointmentTime()} /></label><label>Preferred meeting platform<select name="platform" required defaultValue="video_call"><option value="video_call">Video call</option><option value="phone">Phone call</option><option value="whatsapp">WhatsApp call</option></select></label><label>Contact detail for arranging the meeting<input name="contactInfo" required maxLength={160} placeholder="Email address or phone number" /></label><label className="booking-consent"><input type="checkbox" required /> I agree to share this contact detail with my selected volunteer for scheduling.</label><button className="dashboard-primary" disabled={busy || !selectedVolunteerId}>{busy ? 'Sending…' : 'Request this time'} <span>→</span></button></form><small className="booking-privacy">Contact details are visible only to you, the selected volunteer, and HERVOICE administrators. HERVOICE does not provide an in-app call or chat.</small></section></div>}
     {!user.isApprovedVolunteer && <MemberConsultations consultations={consultations.filter((item) => !item.isVolunteerRequest)} />}
-    {user.isApprovedVolunteer && <VolunteerRequests consultations={consultations.filter((item) => item.isVolunteerRequest)} onRespond={respondToRequest} />}
-    {user.volunteerStatus === 'pending' && <section className="application-status"><span className="panel-kicker">VOLUNTEER APPLICATION</span><h2>Application under review</h2><p>An administrator is reviewing the credentials you submitted. Your profile will appear to members only after approval.</p></section>}
-    {!user.isApprovedVolunteer && user.volunteerStatus !== 'pending' && <section className="volunteer-application"><span className="panel-kicker">ARE YOU A LEGAL PROFESSIONAL?</span><h2>Apply to volunteer</h2><p>Submit your professional information for administrator review. Do not enter client or case details.</p><form onSubmit={applyAsVolunteer}><label>Display name<input name="displayName" required minLength={2} maxLength={80} /></label><label>Professional credentials<input name="credentialsSummary" required minLength={5} maxLength={500} placeholder="Bar admission or relevant qualifications" /></label><label>Focus areas<input name="focusAreas" required placeholder="Family law, legal aid, protection orders" /></label><label>Languages<input name="languages" required placeholder="Amharic, Afaan Oromo, English" /></label><label>Short professional bio<textarea name="bio" maxLength={1000} placeholder="Describe your volunteer experience. Do not include client details." /></label><button className="dashboard-primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit for admin review'} <span>→</span></button></form></section>}
+    {user.volunteerStatus === 'pending' && <section className="application-status"><span className="panel-kicker">VOLUNTEER APPLICATION</span><h2>Application under review</h2><p>An administrator is reviewing the credentials you submitted. Your profile will appear to members only after approval.</p><a className="dashboard-primary" href="/lawyer">Open volunteer workspace <span>→</span></a></section>}
+    {user.isApprovedVolunteer && <section className="application-status"><span className="panel-kicker">APPROVED VOLUNTEER</span><h2>Manage your volunteer work</h2><p>View and respond to consultation requests in your lawyer workspace.</p><a className="dashboard-primary" href="/lawyer">Open volunteer workspace <span>→</span></a></section>}
+    {!user.isApprovedVolunteer && user.volunteerStatus !== 'pending' && <section className="volunteer-application"><span className="panel-kicker">ARE YOU A LEGAL PROFESSIONAL?</span><h2>Volunteer with HERVOICE</h2><p>Share your professional credentials for administrator review. Do not enter client or case details.</p><a className="dashboard-primary" href="/lawyer">Apply to volunteer <span>→</span></a></section>}
     <div className="legal-principles"><h2>Human support, survivor choice</h2><ul><li>HERVOICE AI does not provide legal consultations or advice.</li><li>A consultation request is shared only with the chosen volunteer and remains pending until they confirm.</li><li>Do not include case details in scheduling forms. Use synthetic data for this hackathon prototype.</li></ul></div>
   </>;
 }
@@ -381,7 +420,7 @@ function Campaigns() {
 function Safety() {
   return <>
     <PageHeading eyebrow="PRIVACY & SAFETY" title="Your safety comes first" text="A few important limits to know while using this prototype." />
-    <div className="safety-grid"><article><span>01</span><h2>Use a pseudonym</h2><p>Your email is stored for sign-in and is not shown on community posts. Do not use identifying details in your story.</p></article><article><span>02</span><h2>Posts are reviewed</h2><p>New stories are held for moderation and are not publicly visible until approved.</p></article><article><span>03</span><h2>External links leave HERVOICE</h2><p>Campaign and service links open sites operated by other organizations. Check their privacy and safety information.</p></article><article><span>04</span><h2>No emergency response</h2><p>This prototype is not monitored for emergencies and cannot guarantee anonymity, confidentiality, or secure evidence storage.</p></article></div>
+    <div className="safety-grid"><article><span>01</span><h2>Use a pseudonym</h2><p>Your email is stored for sign-in and is not shown on community posts. Do not use identifying details in your story.</p></article><article><span>02</span><h2>Stories post immediately</h2><p>Stories are visible to signed-in members as soon as they are posted. Comments are held for review before they appear.</p></article><article><span>03</span><h2>External links leave HERVOICE</h2><p>Campaign and service links open sites operated by other organizations. Check their privacy and safety information.</p></article><article><span>04</span><h2>No emergency response</h2><p>This prototype is not monitored for emergencies and cannot guarantee anonymity, confidentiality, or secure evidence storage.</p></article></div>
   </>;
 }
 
