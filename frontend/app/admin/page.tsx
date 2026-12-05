@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import './admin.css';
 import './violence-reviews.css';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? (typeof window === 'undefined' ? 'http://localhost:4000' : window.location.origin);
+const API = process.env.NODE_ENV === 'production'
+  ? ''
+  : process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 type Section = 'volunteers' | 'reports' | 'violence';
 type VolunteerApplication = { id: string; displayName: string; credentialsSummary: string; focusAreas: string[]; languages: string[]; bio: string };
 type Report = { id: string; targetType: 'post' | 'comment'; reason: string; details: string; createdAt: string; authorPseudonym: string; content: string; parentStory: string | null; reporterPseudonym: string };

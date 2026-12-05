@@ -3,7 +3,9 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? (typeof window === 'undefined' ? 'http://localhost:4000' : window.location.origin);
+const API = process.env.NODE_ENV === 'production'
+  ? ''
+  : process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export default function AuthPage() {
   const router = useRouter();
