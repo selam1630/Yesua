@@ -58,6 +58,13 @@ export default function DashboardPage() {
   }, [router]);
 
   useEffect(() => {
+    const requestedSection = new URLSearchParams(window.location.search).get('section');
+    if (requestedSection && navigation.some((item) => item.id === requestedSection)) {
+      setActive(requestedSection as Section);
+    }
+  }, []);
+
+  useEffect(() => {
     if (active !== 'community') return;
     let activeRequest = true;
     setPostsLoading(true);
@@ -77,6 +84,10 @@ export default function DashboardPage() {
   async function signOut() {
     try { await fetch(`${API}/api/auth/logout`, { method: 'POST', credentials: 'include' }); }
     finally { router.replace('/'); router.refresh(); }
+  }
+
+  function quickExit() {
+    window.location.replace('https://www.google.com/');
   }
 
   async function submitPost(event: FormEvent<HTMLFormElement>) {
@@ -114,13 +125,13 @@ export default function DashboardPage() {
       <div className="sidebar-caption">YOUR SPACE</div>
       <nav className="dashboard-nav" aria-label="Dashboard sections">
         {availableNavigation.map((item) => <button key={item.id} className={active === item.id ? 'active' : ''} aria-current={active === item.id ? 'page' : undefined} onClick={() => setActive(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span>{item.id === 'campaigns' && <span className="nav-new">NEW</span>}</button>)}
-        <a className="dashboard-nav-link" href="/report-violence"><span className="nav-icon">⚑</span><span>Report violence</span></a>
+        <a className="dashboard-nav-link report-violence-link" href="/report-violence"><span className="nav-icon">⚑</span><span>Report violence</span></a>
       </nav>
       <div className="sidebar-help"><span className="sidebar-help-icon">✳</span><strong>Need a person?</strong><p>Legal consultations are handled by human volunteers.</p><button onClick={() => setActive('legal')}>See legal support <span>→</span></button></div>
       <div className="sidebar-profile"><span className="profile-avatar">{user.pseudonym.slice(0, 1).toUpperCase()}</span><span className="profile-name">{user.pseudonym}<small>Community member</small></span><button aria-label="Sign out" title="Sign out" onClick={signOut}>↗</button></div>
     </aside>
     <main className="dashboard-main">
-      <header className="dashboard-header"><div className="dashboard-breadcrumb">HERVOICE <span>/</span> {availableNavigation.find((item) => item.id === active)?.label || 'Volunteer approvals'}</div><div className="header-actions"><span className="header-privacy"><i /> Private space</span><a href="/#safety">Safety &amp; privacy</a><button className="dashboard-logout" onClick={signOut}><span aria-hidden="true">↗</span> Log out</button></div></header>
+      <header className="dashboard-header"><div className="dashboard-breadcrumb">HERVOICE <span>/</span> {availableNavigation.find((item) => item.id === active)?.label || 'Volunteer approvals'}</div><div className="header-actions"><span className="header-privacy"><i /> Private space</span><button className="dashboard-logout" onClick={signOut}><span aria-hidden="true">↗</span> Log out</button><button className="quick-exit" onClick={quickExit} aria-label="Quick exit to a neutral page">Quick Exit <span aria-hidden="true">↗</span></button></div></header>
       <div className="dashboard-content">
         {active === 'overview' && <Overview user={user} setActive={setActive} />}
         {active === 'community' && <Community posts={posts} loading={postsLoading} error={postError} message={postMessage} posting={posting} onSubmit={submitPost} />}
@@ -135,12 +146,13 @@ export default function DashboardPage() {
 
 function Overview({ user, setActive }: { user: User; setActive: (section: Section) => void }) {
   return <>
-    <section className="overview-welcome"><div><span className="dashboard-eyebrow">YOUR SUPPORT DASHBOARD</span><h1>Welcome back, <em>{user.pseudonym}.</em></h1><p>Choose a place to begin. You are in control of what you read and share.</p></div><span className="welcome-sparkle">✳</span></section>
+    <aside className="crisis-support" aria-label="Immediate support information"><span className="crisis-mark" aria-hidden="true">!</span><div><strong>Need immediate support?</strong><p>In Ethiopia, call the gender-based violence support hotline at <a href="tel:7711">7711</a>. If you are in immediate danger, contact local emergency services or someone you trust. HERVOICE is not an emergency service.</p></div><a className="crisis-call" href="tel:7711">Call 7711 <span aria-hidden="true">↗</span></a></aside>
+    <section className="overview-welcome"><div><span className="dashboard-eyebrow">YOUR SUPPORT DASHBOARD</span><h1>Welcome back, <em className="pseudonym-display">{user.pseudonym}.</em></h1><p>Choose a place to begin. You are in control of what you read and share.</p></div></section>
     <div className="overview-grid">
       <section className="featured-petition">
         <div className="feature-topline"><span className="feature-label"><i /> FEATURED CAMPAIGN</span><span className="feature-reviewed">SOURCE REVIEWED {REVIEWED_ON.toUpperCase()}</span></div>
         <div className="petition-content"><div className="petition-symbol">ት</div><div className="petition-copy"><span className="petition-organizer">TISEMA ETHIOPIA · #ትሰማ</span><h2>Call for a national response to violence against women and girls</h2><p>The campaign asks Ethiopia to recognize violence against women and girls, including femicide and sexual violence, as a national crisis requiring a coordinated response.</p><div className="petition-actions"><a className="dashboard-primary" href="https://www.tisemaethiopia.com/demand" target="_blank" rel="noreferrer">Read the campaign &amp; petition <span>↗</span></a><span className="external-note">Opens Tisema Ethiopia</span></div></div></div>
-        <div className="feature-source">Source: <a href="https://www.tisemaethiopia.com/demand" target="_blank" rel="noreferrer">Tisema Ethiopia campaign page ↗</a></div>
+        <div className="feature-source">Source: Tisema Ethiopia</div>
       </section>
       <section className="current-updates"><div className="section-title-row"><div><span className="dashboard-eyebrow">FROM VERIFIED ORGANIZATIONS</span><h2>Current information</h2></div><button className="view-all" onClick={() => setActive('campaigns')}>All updates <span>→</span></button></div>
         <article className="update-card"><span className="update-type">ONGOING PROJECT · ETHIOPIA</span><h3>Improving legal and support responses to SGBV</h3><p>NEWA lists a national project with UN Women covering 2025–2029, focused on survivor-centred services and institutional response.</p><a href="https://newaethiopia.org/programs/ongoing-projects/" target="_blank" rel="noreferrer">Read NEWA’s project information ↗</a></article>

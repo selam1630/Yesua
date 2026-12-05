@@ -35,6 +35,7 @@ export default function ReportViolencePage() {
     return () => { current = false; };
   }, [loadReports]);
 
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -89,6 +90,21 @@ export default function ReportViolencePage() {
   }
 
   return <main className="violence-page">
+    <aside className="violence-sidebar">
+      <a className="violence-sidebar-brand" href="/"><span>H</span><strong>HERVOICE<small>SUPPORT &amp; CONNECTION</small></strong></a>
+      <span className="violence-sidebar-label">YOUR SPACE</span>
+      <nav className="violence-sidebar-nav" aria-label="Dashboard navigation">
+        <a href="/dashboard?section=overview"><span>⌂</span>Overview</a>
+        <a href="/dashboard?section=community"><span>◌</span>Community</a>
+        <a href="/dashboard?section=resources"><span>✳</span>Support directory</a>
+        <a href="/dashboard?section=legal"><span>⚖</span>Human legal help</a>
+        <a href="/dashboard?section=campaigns"><span>↗</span>Campaigns &amp; updates</a>
+        <a href="/dashboard?section=safety"><span>⌑</span>Privacy &amp; safety</a>
+        <a className="active" href="/report-violence" aria-current="page"><span>⚑</span>Report violence</a>
+      </nav>
+      <div className="violence-sidebar-support"><strong>Need a person?</strong><p>Legal consultations are handled by human volunteers.</p><a href="/dashboard?section=legal">See legal support <span>→</span></a></div>
+    </aside>
+    <div className="violence-workspace">
     <header className="violence-header"><a href="/" className="violence-brand"><span>H</span> HERVOICE</a><a href="/dashboard">Back to your space</a></header>
     <div className="violence-content">
       <section className="violence-intro"><span>PRIVATE SUBMISSION</span><h1>Report violence</h1><p>Share information and supporting files privately with HERVOICE administrators. Nothing here is added to the community feed automatically.</p></section>
@@ -110,6 +126,7 @@ export default function ReportViolencePage() {
         </article>)}
       </section>
       <p className="violence-privacy-note">Private reports are visible to the submitting account and authorized administrators. Community members will see only a new anonymized summary if you opted in and an administrator publishes one.</p>
+    </div>
     </div>
   </main>;
 }

@@ -4,6 +4,9 @@ a{color:var(--raspberry)}
 a:hover{color:var(--plum-mid)}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline-color:var(--raspberry)}
 
+/* Keep every app sidebar on the same deep-plum surface. */
+.dashboard-sidebar,.admin-sidebar,.violence-sidebar{background:var(--plum);color:var(--white)}
+
 /* Shared dashboard frame: plum navigation, white workspace header, blush canvas. */
 .dashboard-app{--dash-ink:var(--plum);--dash-muted:var(--ink-soft);--dash-line:var(--rose);background:var(--blush);color:var(--plum)}
 .dashboard-sidebar{background:var(--plum);border-color:var(--plum-mid);color:var(--white);box-shadow:5px 0 22px #4a0f2e12}

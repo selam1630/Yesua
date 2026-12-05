@@ -1,0 +1,67 @@
+/* Shared berry sidebar treatment for member, admin, and private report pages. */
+.dashboard-app .dashboard-sidebar,
+.admin-app .admin-sidebar,
+.violence-page .violence-sidebar {
+  background: var(--plum);
+  color: var(--white);
+  border-color: var(--plum-mid);
+}
+
+.dashboard-app .dashboard-brand,
+.admin-app .admin-brand { color: var(--white); }
+.dashboard-app .dashboard-brand-mark,
+.admin-app .admin-brand > span,
+.violence-page .violence-sidebar-brand > span { background: var(--raspberry); color: var(--white); }
+.dashboard-app .dashboard-brand small,
+.dashboard-app .sidebar-caption,
+.admin-app .admin-brand small,
+.admin-app .admin-nav-label,
+.violence-page .violence-sidebar-label { color: var(--rose); }
+
+.dashboard-app .dashboard-nav button,
+.dashboard-app .dashboard-nav-link,
+.admin-app .admin-sidebar nav button,
+.violence-page .violence-sidebar-nav a { color: var(--rose); }
+.dashboard-app .dashboard-nav button:hover,
+.dashboard-app .dashboard-nav-link:hover,
+.admin-app .admin-sidebar nav button:hover,
+.violence-page .violence-sidebar-nav a:hover { background: var(--plum-mid); color: var(--white); }
+.dashboard-app .dashboard-nav button.active,
+.admin-app .admin-sidebar nav button.active { background: var(--rose); color: var(--plum); }
+.dashboard-app .dashboard-nav button.active .nav-icon,
+.admin-app .admin-sidebar nav button.active > span { color: var(--raspberry); }
+.dashboard-app .nav-icon,
+.dashboard-app .dashboard-nav-link .nav-icon,
+.admin-app .admin-sidebar nav button > span,
+.violence-page .violence-sidebar-nav a > span { color: var(--rose); }
+.dashboard-app .nav-new { background: var(--rose); color: var(--plum); }
+
+.dashboard-app .sidebar-help,
+.admin-app .admin-sidebar-bottom,
+.violence-page .violence-sidebar-support {
+  border-color: #ffffff38;
+}
+.dashboard-app .sidebar-help { background: var(--plum-mid); color: var(--white); }
+.dashboard-app .sidebar-help-icon { background: #ffffff1c; color: var(--rose); }
+.dashboard-app .sidebar-help strong,
+.dashboard-app .profile-name,
+.admin-app .admin-sidebar-bottom strong,
+.violence-page .violence-sidebar-support strong { color: var(--white); }
+.dashboard-app .sidebar-help p,
+.violence-page .violence-sidebar-support p { color: #fff0f5; }
+.dashboard-app .sidebar-help button,
+.dashboard-app .profile-name small,
+.dashboard-app .sidebar-profile button,
+.admin-app .admin-sidebar-bottom small,
+.admin-app .admin-sidebar-bottom button,
+.violence-page .violence-sidebar-support a { color: #ffd4e4; }
+.dashboard-app .sidebar-profile { border-top-color: #ffffff38; }
+.dashboard-app .profile-avatar { background: var(--rose); color: var(--plum); }
+.admin-app .admin-sidebar-bottom button:hover { background: var(--plum-mid); color: var(--white); }
+.violence-page .violence-sidebar-nav a.active { background: var(--plum-mid); color: var(--white); }
+
+@media (max-width: 620px) {
+  .dashboard-app .dashboard-sidebar,
+  .admin-app .admin-sidebar,
+  .violence-page .violence-sidebar { background: var(--plum); }
+}
