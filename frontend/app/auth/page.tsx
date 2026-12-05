@@ -27,8 +27,13 @@ export default function AuthPage() {
       const response = await fetch(`${API}/api/auth/${mode}`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: JSON.stringify(payload),
       });
-      const result = await response.json();
-      if (response.status === 409 && mode === 'register') {
+      const contentType = response.headers.get('content-type') || '';
+      const result = contentType.includes('application/json')
+        ? await response.json()
+        : { error: await response.text() };
+      if (response.status === 429) {
+        setNotice({ kind: 'error', text: result.error || 'Too many sign-in attempts. Please wait a few minutes and try again.' });
+      } else if (response.status === 409 && mode === 'register') {
         setNotice({ kind: 'error', text: 'An account with this email already exists. Sign in instead, or use another email address.' });
       } else if (response.status === 401 && mode === 'login') {
         setNotice({ kind: 'error', text: 'That email and password don’t match. Check them and try again.' });

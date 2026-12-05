@@ -28,7 +28,14 @@ app.use(helmet());
 app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)), credentials: true }));
 app.use(express.json({ limit: '20kb' }));
 
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false });
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  handler: (_req, res) => res.status(429).json({ error: 'Too many sign-in attempts. Please wait a few minutes and try again.' }),
+});
 const cookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
